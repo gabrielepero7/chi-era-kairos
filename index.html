@@ -73,13 +73,14 @@ const save=()=>{try{localStorage.setItem('kchi',JSON.stringify(me))}catch(e){}};
 
 firebase.initializeApp(FIREBASE_CONFIG);
 const db=firebase.database();
-let G={stato:'attesa',n:1},players={},answers={},sol={},adminOk=false,resN=1;
+let G={stato:'attesa',n:1},players={},answers={},sol={},shown={},adminOk=false,resN=1;
 
 db.ref('game').on('value',s=>{G=s.val()||{stato:'attesa',n:1};render()});
 db.ref('answers').on('value',s=>{answers=s.val()||{};render()});
 if(isAdmin){
   db.ref('players').on('value',s=>{players=s.val()||{};render()});
   db.ref('solutions').on('value',s=>{sol=s.val()||{};render()});
+  db.ref('shown').on('value',s=>{shown=s.val()||{};render()});
 }
 
 function render(){
@@ -101,7 +102,10 @@ function playerView(){
 }
 
 /* ---------- REGIA ---------- */
-function score(k){let p=0;for(let n=1;n<=NUM_FOTO;n++){const a=(answers[n]||{})[k];if(a&&sol[n]!==undefined&&a.v===sol[n])p++}return p}
+const secs=(a,n)=>(a&&a.t&&shown[n])?Math.max(0,(a.t-shown[n])/1000):null;
+const fmt=s=>s===null?'':s.toFixed(1).replace('.',',')+' s';
+function score(k){let p=0,ms=0;for(let n=1;n<=NUM_FOTO;n++){const a=(answers[n]||{})[k];if(a&&sol[n]!==undefined&&a.v===sol[n]){p++;ms+=(secs(a,n)??999)}}return{p,ms}}
+function goTo(n,stato='foto'){db.ref('game').set({stato,n});if(stato==='foto'&&!shown[n])db.ref('shown/'+n).set(firebase.database.ServerValue.TIMESTAMP)}
 function adminView(){
   if(!adminOk)return `<h2>Regia</h2><form id="fPin" class="row"><input id="iPin" type="password" inputmode="numeric" placeholder="PIN"><button class="go">Entra</button></form>`;
   const pl=Object.entries(players);
@@ -134,9 +138,10 @@ function adminView(){
     h+=`<h2>Risultati</h2>
     <div class="row"><button data-a="rprev" ${resN<=1?'disabled':''}>◀</button><b style="align-self:center">Foto ${resN} di ${NUM_FOTO}</b><button data-a="rnext" ${resN>=NUM_FOTO?'disabled':''}>▶</button></div>
     <div class="pola"><img src="${foto(resN)}"><b>${right!==undefined?esc(NOMI[right]):'Foto n° '+resN}</b></div>
-    <table>${Object.values(ans).map(a=>`<tr><td>${esc(a.name)}</td><td class="${a.v===right?'ok':'ko'}">${esc(NOMI[a.v])} ${a.v===right?'✓':'✗'}</td></tr>`).join('')||'<tr><td>Nessuna risposta</td></tr>'}</table>
+    <table>${Object.values(ans).map(a=>`<tr><td>${esc(a.name)}</td><td class="${a.v===right?'ok':'ko'}">${esc(NOMI[a.v])} ${a.v===right?'✓':'✗'}</td><td>${fmt(secs(a,resN))}</td></tr>`).join('')||'<tr><td>Nessuna risposta</td></tr>'}</table>
     <h2 style="margin-top:24px">Classifica</h2>
-    <table>${pl.map(([k,p])=>({n:p.name,s:score(k)})).sort((a,b)=>b.s-a.s).map((x,i,arr)=>`<tr><td>${arr.filter(y=>y.s>x.s).length+1}°</td><td>${esc(x.n)}</td><td><b>${x.s}</b> punti</td></tr>`).join('')}</table>
+    <p style="margin:4px 0">A parità di punti vince chi è stato più veloce sulle risposte giuste.</p>
+    <table>${pl.map(([k,p])=>({n:p.name,...score(k)})).sort((a,b)=>b.p-a.p||a.ms-b.ms).map((x,i,arr)=>`<tr><td>${arr.filter(y=>y.p>x.p||(y.p===x.p&&y.ms<x.ms)).length+1}°</td><td>${esc(x.n)}</td><td><b>${x.p}</b> punti</td><td>${x.p?fmt(x.ms):''}</td></tr>`).join('')}</table>
     <div class="row"><button data-a="back">Torna al gioco</button><button data-a="reset">Azzera tutto (nuova partita)</button></div>`;
   }
   return h;
@@ -150,15 +155,15 @@ document.addEventListener('submit',e=>{
 });
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.v!==undefined&&!isAdmin){db.ref(`answers/${G.n}/${me.key}`).set({v:+b.dataset.v,name:me.name});return}
+  if(b.dataset.v!==undefined&&!isAdmin){db.ref(`answers/${G.n}/${me.key}`).set({v:+b.dataset.v,name:me.name,t:firebase.database.ServerValue.TIMESTAMP});return}
   const a=b.dataset.a;
-  if(a==='start')db.ref('game').set({stato:'foto',n:1});
-  if(a==='next')db.ref('game').set(G.n>=NUM_FOTO?{stato:'fine',n:G.n}:{stato:'foto',n:G.n+1});
-  if(a==='prev')db.ref('game').set({stato:'foto',n:Math.max(1,G.n-1)});
-  if(a==='back')db.ref('game').set({stato:'foto',n:NUM_FOTO});
+  if(a==='start')goTo(1);
+  if(a==='next'){if(G.n>=NUM_FOTO)goTo(G.n,'fine');else goTo(G.n+1)}
+  if(a==='prev')goTo(Math.max(1,G.n-1));
+  if(a==='back')goTo(NUM_FOTO);
   if(a==='rprev'){resN--;render()}
   if(a==='rnext'){resN++;render()}
-  if(a==='reset'){if(b.dataset.sure){db.ref().update({game:{stato:'attesa',n:1},answers:null,players:null});resN=1}else{b.dataset.sure=1;b.textContent='Sicuro? Tocca ancora'}}
+  if(a==='reset'){if(b.dataset.sure){db.ref().update({game:{stato:'attesa',n:1},answers:null,players:null,shown:null});resN=1}else{b.dataset.sure=1;b.textContent='Sicuro? Tocca ancora'}}
 });
 document.addEventListener('change',async e=>{
   const t=e.target,s=t.dataset.sol,u=t.dataset.up;
