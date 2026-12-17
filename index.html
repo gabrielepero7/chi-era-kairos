@@ -136,7 +136,7 @@ function adminView(){
     <div class="pola"><img src="${foto(resN)}"><b>${right!==undefined?esc(NOMI[right]):'Foto n° '+resN}</b></div>
     <table>${Object.values(ans).map(a=>`<tr><td>${esc(a.name)}</td><td class="${a.v===right?'ok':'ko'}">${esc(NOMI[a.v])} ${a.v===right?'✓':'✗'}</td></tr>`).join('')||'<tr><td>Nessuna risposta</td></tr>'}</table>
     <h2 style="margin-top:24px">Classifica</h2>
-    <table>${pl.map(([k,p])=>({n:p.name,s:score(k)})).sort((a,b)=>b.s-a.s).map((x,i)=>`<tr><td>${i+1}°</td><td>${esc(x.n)}</td><td><b>${x.s}</b> punti</td></tr>`).join('')}</table>
+    <table>${pl.map(([k,p])=>({n:p.name,s:score(k)})).sort((a,b)=>b.s-a.s).map((x,i,arr)=>`<tr><td>${arr.filter(y=>y.s>x.s).length+1}°</td><td>${esc(x.n)}</td><td><b>${x.s}</b> punti</td></tr>`).join('')}</table>
     <div class="row"><button data-a="back">Torna al gioco</button><button data-a="reset">Azzera tutto (nuova partita)</button></div>`;
   }
   return h;
