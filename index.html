@@ -77,6 +77,7 @@ let G={stato:'attesa',n:1},players={},answers={},sol={},shown={},adminOk=false,r
 
 db.ref('game').on('value',s=>{G=s.val()||{stato:'attesa',n:1};render()});
 db.ref('answers').on('value',s=>{answers=s.val()||{};render()});
+if(!isAdmin)db.ref('players/'+me.key).on('value',s=>{if(!s.exists()&&me.name){me.name='';save();render()}});
 if(isAdmin){
   db.ref('players').on('value',s=>{players=s.val()||{};render()});
   db.ref('solutions').on('value',s=>{sol=s.val()||{};render()});
